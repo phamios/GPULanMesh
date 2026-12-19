@@ -28,23 +28,21 @@ echo "llama.cpp pinned to $LLAMA_TAG"
 
 rm -rf dist && mkdir -p dist/LanMesh-macOS dist/LanMesh-Windows
 
-# --- macOS (universal: Apple Silicon + Intel) ---
+# --- macOS: one self-contained menu bar app (universal: Apple Silicon + Intel) ---
 M=dist/LanMesh-macOS
-lipo -create -output "$M/lanmesh" \
-  target/aarch64-apple-darwin/release/lanmesh target/x86_64-apple-darwin/release/lanmesh
-codesign -s - -f "$M/lanmesh" 2>/dev/null || true
-cp scripts/install.sh packaging/macos/*.command README.md README.vi.md "$M/"
-printf '%s\n' "$SECRET" > "$M/cluster-secret.txt"
-printf '%s\n' "$LLAMA_TAG" > "$M/llama-tag.txt"
-osacompile -o "$M/LanMesh Dashboard.app" -e 'open location "http://localhost:47811"'
-chmod +x "$M/lanmesh" "$M/install.sh" "$M"/*.command
+LANMESH_SECRET="$SECRET" LLAMA_TAG="$LLAMA_TAG" SKIP_CARGO=1 ./scripts/build-macos-app.sh "$M"
 cat > "$M/HUONG-DAN.txt" <<'TXT'
-LanMesh cho macOS
-1. Bam dup "Install LanMesh.command".
-   Neu macOS chan ("khong xac minh duoc nha phat trien"): chuot phai > Open > Open.
-2. Khi macOS hoi cho phep ket noi mang den: chon Allow.
-3. Dashboard: mo app "LanMesh Dashboard" (trong ~/Applications) hoac http://localhost:47811
-Go cai dat: bam dup "Uninstall LanMesh.command".
+LanMesh cho macOS (13 Ventura tro len)
+1. Keo "LanMesh.app" vao thu muc Applications, roi bam dup de mo.
+2. Lan dau macOS se chan vi app chua duoc Apple xac minh:
+   - macOS 15 tro len: mo System Settings > Privacy & Security, keo xuong, bam "Open Anyway".
+   - macOS 13-14: chuot phai vao LanMesh.app > Open > Open.
+   (Hoac chay trong Terminal: xattr -dr com.apple.quarantine /Applications/LanMesh.app)
+3. Khi macOS hoi cho phep ket noi mang / tim thiet bi trong mang cuc bo: chon Allow.
+4. LanMesh chay tren thanh menu (bieu tuong mang luoi o goc tren ben phai):
+   Mo Dashboard, sao chep lenh cho Claude Code, bat/tat chia se CPU/GPU, mo cung macOS.
+Mac Intel: van dung duoc AI cua ca mang LAN, nhung khong chia se tai nguyen (llama.cpp chi co ban Apple Silicon).
+Go cai dat: Thoat LanMesh tren menu, keo LanMesh.app vao Thung rac, xoa thu muc ~/.lanmesh
 TXT
 (cd dist && ditto -c -k --norsrc --keepParent LanMesh-macOS LanMesh-macOS.zip)
 
@@ -62,7 +60,8 @@ printf '%s\r\n' \
   "   Neu SmartScreen hien canh bao: More info > Run anyway." \
   "3. Dashboard: shortcut 'LanMesh Dashboard' tren Desktop, hoac http://localhost:47811" \
   "4. May chu: chep file GGUF vao C:\\ProgramData\\LanMesh\\models va sua [[models]].path" \
-  "   trong C:\\ProgramData\\LanMesh\\lanmesh.toml, roi bam 'Re-plan & restart' tren dashboard." \
+  "   trong C:\\ProgramData\\LanMesh\\lanmesh.toml, roi khoi dong lai LanMesh" \
+  "   (PowerShell Admin: Stop-ScheduledTask LanMesh; Start-ScheduledTask LanMesh)." \
   "Go cai dat: 'Uninstall LanMesh.bat'." > "$W/HUONG-DAN.txt"
 (cd dist && rm -f LanMesh-Windows.zip && zip -qr LanMesh-Windows.zip LanMesh-Windows)
 

@@ -14,7 +14,7 @@ if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Securit
 
 if ($Role -eq "uninstall") {
     Unregister-ScheduledTask -TaskName LanMesh -Confirm:$false -ErrorAction SilentlyContinue
-    Get-Process lanmesh, llama-server, rpc-server -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process lanmesh, llama-server, rpc-server, ggml-rpc-server -ErrorAction SilentlyContinue | Stop-Process -Force
     Get-NetFirewallRule -DisplayName "LanMesh*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Remove-Item -LiteralPath "$env:PUBLIC\Desktop\LanMesh Dashboard.url", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LanMesh Dashboard.url" -ErrorAction SilentlyContinue
     Write-Host "Da go LanMesh. Thu muc C:\ProgramData\LanMesh duoc giu lai (xoa tay neu muon)." -ForegroundColor Green
