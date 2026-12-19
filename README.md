@@ -171,6 +171,7 @@ CLI: `lanmesh init [--coordinator]`, `run`, `detect`, `inspect <gguf>`, `status`
 | Peers don't show up | Windows network marked *Public* → `Set-NetConnectionProfile -NetworkCategory Private`; router blocks broadcast → use `static_peers`; check `secret`/`cluster` and system clocks (beacons more than 2 minutes off are rejected). |
 | `NOT ENOUGH MEMORY` | Add machines, lower `reserve_ram_mb`, use a smaller quant, reduce `ctx_size`/`kv_reserve_mb`. |
 | `rpc-server` shows Failed | llama.cpp built without RPC (`-DGGML_RPC=ON`), or `-d CPU` not supported by an older build. Check the dashboard log. |
+| `rpc-server` not found | Newer llama.cpp builds name it `ggml-rpc-server`; LanMesh accepts either name in `llama_bin_dir`. On Pascal GPUs (GTX 10xx, Quadro P-series) use the **CUDA 12** build: CUDA 13 dropped them. |
 | Load timeout | The first load sends ~100 GB over the LAN; raise `load_timeout_s`. |
 | Claude Code times out | Raise `API_TIMEOUT_MS`; add GPUs to speed up prompt processing. |
 

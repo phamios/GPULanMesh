@@ -61,13 +61,19 @@ if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) {
     if ($LlamaZip) {
         $zips += $LlamaZip
     } else {
-        $api = if ($LlamaTag -eq "latest") { "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest" }
-               else { "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LlamaTag" }
-        $rel = Invoke-RestMethod -Uri $api -Headers @{ "User-Agent" = "lanmesh-installer" }
+        $hdr = @{ "User-Agent" = "lanmesh-installer" }
         $pattern = switch ($Backend) {
-            "cuda"   { "^llama-.*-bin-win-cuda-12.*-x64\.zip$" }
+            "cuda"   { "^llama-.*-bin-win-cuda-12.*-x64\.zip$" }   # CUDA 12 still supports Pascal GPUs
             "vulkan" { "^llama-.*-bin-win-vulkan-x64\.zip$" }
             default  { "^llama-.*-bin-win-cpu-x64\.zip$" }
+        }
+        if ($LlamaTag -eq "latest") {
+            # "latest" may point at a tag without binaries: take the newest build that has our asset.
+            $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30" -Headers $hdr
+            $rel = $rels | Where-Object { $_.assets | Where-Object { $_.name -match $pattern } } | Select-Object -First 1
+            if (-not $rel) { throw "No recent llama.cpp release has an asset matching $pattern" }
+        } else {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LlamaTag" -Headers $hdr
         }
         $asset = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
         if (-not $asset) { throw "No llama.cpp asset matching $pattern in release $($rel.tag_name)" }
@@ -89,7 +95,8 @@ if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) {
     Get-ChildItem "$tmp\x" -Recurse -File | ForEach-Object { Copy-Item $_.FullName "$InstallDir\llama\" -Force }
 }
 foreach ($b in "llama-server.exe", "rpc-server.exe") {
-    if (-not (Test-Path "$InstallDir\llama\$b")) {
+    # Newer llama.cpp builds ship rpc-server as ggml-rpc-server.exe (LanMesh accepts both).
+    if (-not (Test-Path "$InstallDir\llama\$b") -and -not (Test-Path "$InstallDir\llama\ggml-$b")) {
         Write-Warning "$b missing. Build llama.cpp with: cmake -B build -DGGML_RPC=ON [-DGGML_CUDA=ON|-DGGML_VULKAN=ON]; cmake --build build --config Release"
     }
 }

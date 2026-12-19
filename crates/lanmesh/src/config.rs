@@ -209,8 +209,10 @@ impl Config {
     pub fn load(path: &std::path::Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading {} (run `lanmesh init` first)", path.display()))?;
+        // Windows editors (and PowerShell 5.1's `-Encoding utf8`) may prepend a BOM.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut cfg: Config =
-            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+            toml::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
         if cfg.node_name.is_empty() {
             cfg.node_name = sysinfo::System::host_name().unwrap_or_else(|_| "node".into());
         }
@@ -250,17 +252,25 @@ impl Config {
     }
 
     pub fn bin(&self, name: &str) -> PathBuf {
-        let exe = if cfg!(windows) {
-            format!("{name}.exe")
-        } else {
-            name.to_owned()
+        self.bin_any(&[name])
+    }
+
+    /// First of `names` found in `llama_bin_dir`; otherwise the first name, resolved via PATH.
+    /// Lets one config work across llama.cpp builds that renamed a tool
+    /// (`rpc-server` became `ggml-rpc-server`).
+    pub fn bin_any(&self, names: &[&str]) -> PathBuf {
+        let exe = |n: &str| {
+            if cfg!(windows) {
+                format!("{n}.exe")
+            } else {
+                n.to_owned()
+            }
         };
-        let p = self.llama_bin_dir.join(&exe);
-        if p.exists() {
-            p
-        } else {
-            PathBuf::from(exe) // fall back to PATH
-        }
+        names
+            .iter()
+            .map(|n| self.llama_bin_dir.join(exe(n)))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| PathBuf::from(exe(names[0])))
     }
 }
 

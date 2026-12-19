@@ -43,22 +43,40 @@ if [[ ! -x "$DIR/llama/llama-server" ]]; then
     cp build/bin/llama-server build/bin/rpc-server build/bin/*.so* "$DIR/llama/" 2>/dev/null || true
 EOF
   else
-    API="https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
-    [[ "$TAG" != "latest" ]] && API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"
     case "$OS/$BACKEND/$ARCH" in
-      Darwin/*/arm64) PAT='bin-macos-arm64\.zip$' ;;
-      Darwin/*) PAT='bin-macos-x64\.zip$' ;;
-      Linux/vulkan/*) PAT='bin-ubuntu-vulkan-x64\.zip$' ;;
-      Linux/*) PAT='bin-ubuntu-x64\.zip$' ;;
+      Darwin/*/arm64) PAT='bin-macos-arm64\.(zip|tar\.gz)$' ;;
+      Darwin/*) PAT='bin-macos-x64\.(zip|tar\.gz)$' ;;
+      Linux/vulkan/*) PAT='bin-ubuntu-vulkan-x64\.(zip|tar\.gz)$' ;;
+      Linux/*) PAT='bin-ubuntu-x64\.(zip|tar\.gz)$' ;;
     esac
+    # "latest" may point at a tag without binaries: take the newest build that has our asset.
+    if [[ "$TAG" == "latest" ]]; then
+      API="https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
+    else
+      API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"
+    fi
     JSON="$(curl -fsSL -H 'User-Agent: lanmesh-installer' "$API")"
-    URL="$(printf '%s' "$JSON" | python3 -c "import sys,json,re; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if re.search(r'$PAT', a['name'])))")"
-    printf '%s' "$JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])" > "$DIR/llama/VERSION.txt"
+    PICK="$(printf '%s' "$JSON" | python3 -c "
+import sys, json, re
+rels = json.load(sys.stdin)
+rels = rels if isinstance(rels, list) else [rels]
+for r in rels:
+    for a in r['assets']:
+        if re.search(r'$PAT', a['name']):
+            print(r['tag_name'], a['browser_download_url']); sys.exit()
+sys.exit('no llama.cpp release has an asset matching $PAT')")"
+    printf '%s\n' "${PICK%% *}" > "$DIR/llama/VERSION.txt"
+    URL="${PICK#* }"
     TMP="$(mktemp -d)"
     echo "  downloading $URL"
-    curl -fsSL "$URL" -o "$TMP/llama.zip"
-    unzip -q "$TMP/llama.zip" -d "$TMP/x"
-    find "$TMP/x" -type f -exec cp {} "$DIR/llama/" \;
+    mkdir -p "$TMP/x"
+    if [[ "$URL" == *.zip ]]; then
+      curl -fsSL "$URL" -o "$TMP/llama.zip" && unzip -q "$TMP/llama.zip" -d "$TMP/x"
+    else
+      curl -fsSL "$URL" | tar -xz -C "$TMP/x"
+    fi
+    # Keep symlinks (versioned .so names) while flattening the archive's folders.
+    find "$TMP/x" \( -type f -o -type l \) -exec cp -P {} "$DIR/llama/" \;
     chmod +x "$DIR/llama/"* || true
     rm -rf "$TMP"
   fi

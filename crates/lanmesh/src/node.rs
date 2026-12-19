@@ -79,7 +79,10 @@ impl Node {
     pub fn new(cfg: Config, node_id: String) -> Arc<Self> {
         let mut probe = HwProbe::new(cfg.gpu_override.clone());
         let caps = probe.detect();
-        let workers = Workers::new(&cfg.sharing, cfg.bin("rpc-server"));
+        let workers = Workers::new(
+            &cfg.sharing,
+            cfg.bin_any(&["rpc-server", "ggml-rpc-server"]),
+        );
         let engines = cfg
             .models
             .iter()

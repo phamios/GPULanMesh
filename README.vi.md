@@ -171,6 +171,7 @@ CLI: `lanmesh init [--coordinator]`, `run`, `detect`, `inspect <gguf>`, `status`
 | Không thấy peer | Mạng đang để *Public* trên Windows → `Set-NetConnectionProfile -NetworkCategory Private`; router chặn broadcast → khai báo `static_peers`; kiểm tra `secret`/`cluster` và đồng hồ hệ thống (lệch quá 2 phút sẽ bị từ chối). |
 | `NOT ENOUGH MEMORY` | Thêm máy, giảm `reserve_ram_mb`, dùng quant nhỏ hơn, giảm `ctx_size`/`kv_reserve_mb`. |
 | `rpc-server` báo Failed | Bản llama.cpp không build kèm RPC (`-DGGML_RPC=ON`), hoặc `-d CPU` chưa được hỗ trợ ở bản cũ. Xem log trên dashboard. |
+| Không tìm thấy `rpc-server` | Bản llama.cpp mới đổi tên thành `ggml-rpc-server`; LanMesh nhận cả hai tên trong `llama_bin_dir`. GPU Pascal (GTX 10xx, Quadro P-series) cần bản **CUDA 12**: CUDA 13 đã bỏ hỗ trợ. |
 | Load timeout | Lần đầu truyền ~100 GB qua LAN; tăng `load_timeout_s`. |
 | Claude Code timeout | Tăng `API_TIMEOUT_MS`; thêm GPU để xử lý prompt nhanh hơn. |
 
