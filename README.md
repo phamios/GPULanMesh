@@ -85,6 +85,13 @@ cargo test                     # 18 unit tests: API translation, planner, GGUF, 
 ```
 CI builds `lanmesh.exe` (Windows MSVC), Linux and macOS binaries, each bundled with its installer.
 
+**Prebuilt Windows package:** [`release/lanmesh-0.1.0-windows-x64.zip`](release/lanmesh-0.1.0-windows-x64.zip)
+(`lanmesh.exe` + `install-windows.ps1` + examples). To rebuild it on Windows without Visual Studio
+(needs Rust and `winget install MartinStorsjo.LLVM-MinGW.MSVCRT`):
+```powershell
+.\scripts\build-windows.ps1
+```
+
 ### 1. Windows server (Xeon) — coordinator
 From an Administrator PowerShell, in the folder containing `lanmesh.exe` and `install-windows.ps1`:
 ```powershell

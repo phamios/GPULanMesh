@@ -85,6 +85,13 @@ cargo test                     # 18 unit test: dịch API, planner, GGUF, beacon
 ```
 CI build sẵn `lanmesh.exe` (Windows MSVC), Linux và macOS kèm installer.
 
+**Gói Windows build sẵn:** [`release/lanmesh-0.1.0-windows-x64.zip`](release/lanmesh-0.1.0-windows-x64.zip)
+(`lanmesh.exe` + `install-windows.ps1` + ví dụ cấu hình). Build lại trên Windows không cần Visual Studio
+(cần Rust và `winget install MartinStorsjo.LLVM-MinGW.MSVCRT`):
+```powershell
+.\scripts\build-windows.ps1
+```
+
 ### 1. Máy chủ Windows (Xeon) – điều phối
 PowerShell (Administrator), trong thư mục chứa `lanmesh.exe` và `install-windows.ps1`:
 ```powershell
