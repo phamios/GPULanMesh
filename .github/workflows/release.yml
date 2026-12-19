@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p dist/lanmesh
           cp target/${{ matrix.target }}/release/${{ matrix.exe }} dist/lanmesh/
-          cp scripts/${{ matrix.installer }} README.md dist/lanmesh/
+          cp scripts/${{ matrix.installer }} README.md README.vi.md dist/lanmesh/
           cp -r examples dist/lanmesh/
       - uses: actions/upload-artifact@v4
         with:
