@@ -1,0 +1,32 @@
+# Máy chủ: Windows, Xeon E-2124G (4 nhân / 4 luồng), 16 GB RAM, iGPU UHD P630 (bị bỏ qua).
+# Máy này giữ file GGUF và chạy llama-server; các máy khác cho mượn RAM/VRAM qua rpc-server.
+node_name = "XEON-SERVER"
+cluster = "lanmesh"
+secret = "DOI-THANH-CHUOI-BI-MAT-CHUNG"   # giống hệt trên mọi máy
+api_listen = "0.0.0.0:47811"
+api_key = ""                              # đặt nếu muốn bắt buộc key cho Claude Code
+llama_bin_dir = "llama"
+static_peers = []
+beacon_interval_ms = 2000
+
+[sharing]
+# Máy chủ đã dùng RAM cho llama-server (host layers) -> không cho mượn thêm.
+enabled = false
+reserve_ram_mb = 3072      # 16 GB - 3 GB cho Windows = ~12-13 GB cho các layer chạy trên host
+
+[[models]]
+id = "deepseek-v4-flash"
+# Bản IQ3 (~103 GB) chia 3 file; chỉ trỏ tới file đầu tiên.
+path = "models/DeepSeek-V4-Flash-UD-IQ3_XXS-00001-of-00003.gguf"
+mode = "distributed"
+aliases = ["deepseek*", "claude-*"]      # mọi tên model Claude Code gửi lên đều vào đây
+ctx_size = 32768                          # Claude Code cần >= 32k; tăng nếu đủ RAM
+parallel = 1
+auto_start = true
+min_peers = 6                             # chờ đủ máy rồi mới lập kế hoạch
+use_local_gpus = true
+kv_reserve_mb = 6144
+max_remote = 12
+threads = 4                               # E-2124G: 4 luồng vật lý
+load_timeout_s = 7200                     # lần đầu: ~100 GB đi qua LAN
+extra_args = []

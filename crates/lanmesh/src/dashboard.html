@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LanMesh</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #16181d; --muted: #646b78; --line: #e3e6eb;
+    --accent: #2f6fde; --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b; --chip: #eef1f5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --panel: #191c21; --text: #e7e9ee; --muted: #9aa1ad; --line: #2a2f37;
+            --accent: #6b9bff; --ok: #3fbf72; --warn: #e0a940; --bad: #ef6a5b; --chip: #23272e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 18px; }
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--chip); font-size: 12px; margin: 1px 2px 1px 0; white-space: nowrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--muted); }
+  .s-ready, .s-running { background: var(--ok); }
+  .s-loading, .s-starting, .s-planning, .s-waiting_for_peers { background: var(--warn); }
+  .s-failed { background: var(--bad); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  pre, code { font-family: var(--mono); font-size: 12.5px; }
+  pre { background: var(--chip); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; }
+  .bar { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; display: flex; margin: 6px 0 2px; }
+  .bar > span { display: block; height: 100%; }
+  .msg { white-space: pre-wrap; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 4px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>LanMesh</h1>
+  <span class="sub" id="who">connecting…</span>
+  <span class="spacer"></span>
+  <label class="row muted" title="Share this machine's CPU/RAM/GPU with the mesh">
+    <input type="checkbox" id="share"> Chia sẻ tài nguyên máy này
+  </label>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <section>
+    <h2>Models</h2>
+    <div id="models" class="muted">Máy này không điều phối model nào. Các model trên mesh được liệt kê ở bảng Nodes.</div>
+  </section>
+
+  <section>
+    <h2>Nodes trên mạng LAN</h2>
+    <table>
+      <thead><tr><th>Máy</th><th>IP</th><th>CPU</th><th>RAM</th><th>GPU</th><th>Đang chia sẻ</th><th>Models</th><th>Load</th></tr></thead>
+      <tbody id="nodes"></tbody>
+    </table>
+  </section>
+
+  <div class="grid">
+    <section>
+      <h2>Kết nối Claude Code</h2>
+      <div class="tabs" id="shelltabs">
+        <button data-s="ps" class="on">PowerShell</button><button data-s="sh">bash/zsh</button><button data-s="json">settings.json</button>
+      </div>
+      <pre id="claude"></pre>
+      <div class="row" style="margin-top:8px"><button id="copy">Copy</button><span class="muted" id="copied"></span></div>
+    </section>
+    <section>
+      <h2>RPC workers trên máy này</h2>
+      <div id="workers"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const gb = (mb) => mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : (mb || 0) + " MB";
+let key = localStorage.getItem("lanmesh_key") || "";
+let shell = "ps";
+let last = null;
+
+async function api(path, opts = {}) {
+  const headers = {"content-type": "application/json"};
+  if (key) headers["x-api-key"] = key;
+  const r = await fetch(path, {...opts, headers});
+  if (r.status === 401) {
+    key = prompt("API key của node này:") || "";
+    localStorage.setItem("lanmesh_key", key);
+    throw new Error("unauthorized");
+  }
+  return r.json();
+}
+
+function dot(state) { return `<span class="dot s-${esc(state)}"></span>`; }
+
+function gpuChips(caps) {
+  if (!caps.gpus?.length) return '<span class="muted">—</span>';
+  return caps.gpus.map((g) => `<span class="chip">${esc(g.name)} · ${gb(g.vram_total_mb)}${g.unified_memory ? " (shared)" : ""}</span>`).join("");
+}
+
+function renderNodes(s) {
+  const self = {beacon: {name: s.node.name + " (máy này)", llama_version: s.node.llama_version, caps: s.node.caps, rpc: s.workers.filter(w => w.state === "running"), models: s.engines.map(e => e.served), cpu_load_pct: s.node.cpu_load_pct}, ip: s.node.ips[0] || "127.0.0.1"};
+  const rows = [self, ...s.peers].map((p) => {
+    const b = p.beacon, c = b.caps;
+    const rpc = (b.rpc || []).map((r) => `<span class="chip">:${r.port} ${r.gpu ? "GPU" : "CPU"} ${gb(r.budget_mb)}</span>`).join("") || '<span class="muted">không</span>';
+    const models = (b.models || []).map((m) => `<span class="chip">${dot(m.ready ? "ready" : "loading")}${esc(m.id)}${m.active_requests ? " · " + m.active_requests + " req" : ""}</span>`).join("") || '<span class="muted">—</span>';
+    return `<tr><td><b>${esc(b.name)}</b><div class="muted" style="font-size:12px">${esc(c.os)}${b.llama_version ? " · llama.cpp " + esc(b.llama_version) : ""}</div></td>
+      <td><code>${esc(p.ip)}</code></td>
+      <td>${esc(c.cpu_brand)}<div class="muted" style="font-size:12px">${c.cpu_cores}C/${c.cpu_threads}T</div></td>
+      <td>${gb(c.ram_total_mb)}<div class="muted" style="font-size:12px">${gb(c.ram_available_mb)} trống</div></td>
+      <td>${gpuChips(c)}</td><td>${rpc}</td><td>${models}</td>
+      <td>${Math.round(b.cpu_load_pct || 0)}%</td></tr>`;
+  });
+  $("#nodes").innerHTML = rows.join("");
+}
+
+const palette = ["#2f6fde", "#1f8a4c", "#b7791f", "#8e44ad", "#16a085", "#c0392b", "#7f8c8d", "#d35400"];
+
+function renderModels(s) {
+  if (!s.engines.length) return;
+  $("#models").classList.remove("muted");
+  $("#models").innerHTML = s.engines.map((e) => {
+    const st = e.status, plan = st.plan;
+    let planHtml = "";
+    if (plan) {
+      const segs = plan.assignments.map((a, i) => `<span title="${esc(a.label)}: ${a.layers} layers" style="width:${(a.layers / plan.layers) * 100}%;background:${palette[i % palette.length]}"></span>`).join("");
+      const legend = plan.assignments.map((a, i) => `<span class="chip"><span class="dot" style="background:${palette[i % palette.length]}"></span>${esc(a.label)} · ${a.layers}L · ${gb(a.mem_mb)}</span>`).join("");
+      planHtml = `<div class="bar">${segs}</div><div>${legend}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px">Cần ≈${gb(plan.need_mb)} · Mesh có ${gb(plan.capacity_mb)} · ${plan.layers} layers · -ngl ${plan.ngl}${st.tensor_split ? " · split " + esc(st.tensor_split) : ""}</div>`;
+    }
+    const g = st.gguf ? `<span class="chip">${esc(st.gguf.architecture)}</span><span class="chip">${gb(Math.round(st.gguf.total_bytes / 1048576))}</span>${st.gguf.experts ? `<span class="chip">${st.gguf.experts} experts</span>` : ""}` : "";
+    return `<div style="padding:6px 0 14px;border-bottom:1px solid var(--line);margin-bottom:12px">
+      <div class="row"><b style="font-size:15px">${dot(st.phase)}${esc(e.id)}</b><span class="chip">${esc(e.mode)}</span>${g}
+        <span class="chip">ctx ${e.ctx_size}</span><span class="spacer" style="flex:1"></span>
+        <button class="primary" onclick="act('${esc(e.id)}','start')">Start</button>
+        <button onclick="act('${esc(e.id)}','restart')">Re-plan & restart</button>
+        <button onclick="act('${esc(e.id)}','stop')">Stop</button></div>
+      <div class="msg ${st.phase === "failed" ? "err" : "muted"}" style="margin-top:6px">${esc(st.phase)} — ${esc(st.message)}</div>
+      ${planHtml}
+      <details><summary>Lệnh & log llama-server</summary><pre>${esc(e.process.command)}</pre><pre>${esc((e.process.log_tail || []).join("\n"))}</pre></details>
+    </div>`;
+  }).join("");
+}
+
+function renderWorkers(s) {
+  $("#workers").innerHTML = s.workers.length ? s.workers.map((w) => `<div style="margin-bottom:10px">
+    <div>${dot(w.state)}<b>:${w.port}</b> ${w.gpu ? "GPU" : "CPU/RAM"} ${w.device ? `<code>${esc(w.device)}</code>` : ""} · cho mượn ${gb(w.budget_mb)} · ${esc(w.state)}${w.restarts ? ` · ${w.restarts} restarts` : ""}</div>
+    <div class="muted msg">${esc(w.message)}</div>
+    <details><summary>log</summary><pre>${esc(w.command)}\n${esc((w.log_tail || []).join("\n"))}</pre></details></div>`).join("")
+    : '<span class="muted">Không cấu hình rpc-server.</span>';
+}
+
+function claudeText(s) {
+  const env = s.claude_code.env;
+  if (shell === "ps") return Object.entries(env).map(([k, v]) => `$env:${k}="${v}"`).join("\n") + "\nclaude";
+  if (shell === "sh") return Object.entries(env).map(([k, v]) => `export ${k}="${v}"`).join("\n") + "\nclaude";
+  return JSON.stringify({env}, null, 2) + "\n// → ~/.claude/settings.json";
+}
+
+function renderKpis(s) {
+  const all = [{caps: s.node.caps}, ...s.peers.map((p) => ({caps: p.beacon.caps}))];
+  const shared = [...s.workers.filter(w => w.state === "running"), ...s.peers.flatMap((p) => p.beacon.rpc || [])];
+  const ram = all.reduce((a, n) => a + n.caps.ram_total_mb, 0);
+  const vram = all.reduce((a, n) => a + n.caps.gpus.filter(g => !g.unified_memory).reduce((x, g) => x + g.vram_total_mb, 0), 0);
+  const threads = all.reduce((a, n) => a + n.caps.cpu_threads, 0);
+  const pool = shared.reduce((a, r) => a + r.budget_mb, 0);
+  const k = [["Máy trong mesh", all.length], ["Tổng CPU threads", threads], ["Tổng RAM", gb(ram)], ["Tổng VRAM", gb(vram)], ["Bộ nhớ đang chia sẻ", gb(pool)]];
+  $("#kpis").innerHTML = k.map(([l, v]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+}
+
+async function refresh() {
+  try {
+    const s = await api("/api/status");
+    last = s;
+    $("#who").textContent = `${s.node.name} · cluster "${s.node.cluster}" · v${s.node.version} · ${s.node.ips.join(", ")}:${s.node.api_port}`;
+    $("#share").checked = s.node.sharing;
+    renderKpis(s); renderNodes(s); renderModels(s); renderWorkers(s);
+    $("#claude").textContent = claudeText(s);
+  } catch (e) {
+    $("#who").textContent = "mất kết nối: " + e.message;
+  }
+}
+
+async function act(id, action) {
+  await api(`/api/models/${encodeURIComponent(id)}/${action}`, {method: "POST", body: "{}"});
+  setTimeout(refresh, 300);
+}
+window.act = act;
+
+$("#share").addEventListener("change", async (ev) => {
+  await api("/api/sharing", {method: "POST", body: JSON.stringify({enabled: ev.target.checked})});
+  setTimeout(refresh, 1200);
+});
+$("#shelltabs").addEventListener("click", (ev) => {
+  const s = ev.target.dataset?.s; if (!s) return;
+  shell = s;
+  document.querySelectorAll("#shelltabs button").forEach((b) => b.classList.toggle("on", b.dataset.s === s));
+  if (last) $("#claude").textContent = claudeText(last);
+});
+$("#copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("#claude").textContent);
+  $("#copied").textContent = "đã copy"; setTimeout(() => ($("#copied").textContent = ""), 1500);
+});
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

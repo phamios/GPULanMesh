@@ -1,0 +1,44 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "clippy, rustfmt" }
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: lanmesh.exe, installer: install-windows.ps1 }
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu, exe: lanmesh, installer: install.sh }
+          - { os: macos-latest,   target: aarch64-apple-darwin, exe: lanmesh, installer: install.sh }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - run: cargo build --release --target ${{ matrix.target }}
+      - name: package
+        shell: bash
+        run: |
+          mkdir -p dist/lanmesh
+          cp target/${{ matrix.target }}/release/${{ matrix.exe }} dist/lanmesh/
+          cp scripts/${{ matrix.installer }} README.md dist/lanmesh/
+          cp -r examples dist/lanmesh/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lanmesh-${{ matrix.target }}
+          path: dist/lanmesh

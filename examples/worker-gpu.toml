@@ -1,0 +1,22 @@
+# Máy trạm có GPU NVIDIA: cho mượn VRAM (nhanh) + RAM (dung lượng).
+node_name = ""
+cluster = "lanmesh"
+secret = "DOI-THANH-CHUOI-BI-MAT-CHUNG"
+api_listen = "0.0.0.0:47811"
+llama_bin_dir = "llama"
+
+[sharing]
+enabled = true
+reserve_ram_mb = 4096       # giữ lại cho người đang dùng máy
+reserve_vram_mb = 768
+max_share_mb = 0
+
+[[sharing.rpc]]             # VRAM
+port = 50052
+device = ""                 # mặc định của bản build CUDA = GPU
+cache = true
+
+[[sharing.rpc]]             # RAM
+port = 50053
+device = "CPU"
+cache = true

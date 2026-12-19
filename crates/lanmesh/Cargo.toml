@@ -1,0 +1,28 @@
+[package]
+name = "lanmesh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+async-stream = "0.3.6"
+axum = "0.8.9"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+futures = "0.3.34"
+hex = "0.4.3"
+if-addrs = "0.16.0"
+lanmesh-anthropic = { version = "0.1.0", path = "../lanmesh-anthropic" }
+lanmesh-proto = { version = "0.1.0", path = "../lanmesh-proto" }
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+socket2 = "0.6.7"
+sysinfo = "0.40.5"
+tokio = { version = "1.54.2", features = ["full"] }
+toml = "1.2.3"
+tower-http = { version = "0.7.1", features = ["cors"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4"] }

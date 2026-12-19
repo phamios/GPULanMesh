@@ -1,0 +1,16 @@
+# Máy văn phòng chỉ có CPU: cho mượn RAM + CPU.
+node_name = ""
+cluster = "lanmesh"
+secret = "DOI-THANH-CHUOI-BI-MAT-CHUNG"
+api_listen = "0.0.0.0:47811"
+llama_bin_dir = "llama"
+
+[sharing]
+enabled = true
+reserve_ram_mb = 3072
+
+[[sharing.rpc]]
+port = 50052
+device = ""
+threads = 0
+cache = true
