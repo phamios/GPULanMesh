@@ -227,6 +227,10 @@ async fn run(config_path: PathBuf, open: bool) -> Result<()> {
     let cfg = config::Config::load(&config_path)?;
     let node_id = node::load_node_id(&config_path);
     let listen: SocketAddr = cfg.api_listen;
+    let reaped = supervisor::reap_orphans(&cfg.llama_bin_dir);
+    if reaped > 0 {
+        tracing::warn!("cleaned up {reaped} orphaned llama.cpp process(es) from a previous run");
+    }
     let node = node::Node::new(cfg, node_id);
     {
         let c = node.caps.read().await;
@@ -294,7 +298,7 @@ async fn run(config_path: PathBuf, open: bool) -> Result<()> {
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        shutdown_signal().await;
         tracing::info!("shutting down…");
         for e in &shutdown_node.engines {
             e.stop().await;
@@ -304,6 +308,31 @@ async fn run(config_path: PathBuf, open: bool) -> Result<()> {
     })
     .await?;
     Ok(())
+}
+
+/// Ctrl-C, plus what service managers send: SIGTERM (launchd/systemd) or the
+/// console close/shutdown events on Windows. Children are stopped before exit.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_close, ctrl_shutdown};
+        let mut close = ctrl_close().expect("ctrl_close handler");
+        let mut shut = ctrl_shutdown().expect("ctrl_shutdown handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = close.recv() => {}
+            _ = shut.recv() => {}
+        }
+    }
 }
 
 fn print_status(v: &serde_json::Value) {

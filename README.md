@@ -94,6 +94,16 @@ CI builds `lanmesh.exe` (Windows MSVC), Linux and macOS binaries, each bundled w
 .\scripts\build-windows.ps1
 ```
 
+### Ready-to-send packages (double-click installers)
+```bash
+LANMESH_SECRET="your-cluster-secret" ./scripts/package.sh
+```
+Produces `dist/LanMesh-macOS.zip` (universal Apple Silicon + Intel binary, `Install LanMesh.command`, a `LanMesh Dashboard` app)
+and `dist/LanMesh-Windows.zip` (`lanmesh.exe`, `Install LanMesh (may chu Xeon).bat` for the coordinator,
+`Install LanMesh (may tram).bat` for workers, `Uninstall LanMesh.bat`). The secret and one pinned llama.cpp build
+(`llama-tag.txt`) are baked into the package, so every machine joins the same cluster on the same build. `dist/` is git-ignored.
+Cross-compiling the Windows binary on macOS needs `brew install mingw-w64` (see `.cargo/config.toml`).
+
 ### 1. Windows server (Xeon) — coordinator
 From an Administrator PowerShell, in the folder containing `lanmesh.exe` and `install-windows.ps1`:
 ```powershell

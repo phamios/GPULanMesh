@@ -721,6 +721,7 @@ dependencies = [
  "if-addrs",
  "lanmesh-anthropic",
  "lanmesh-proto",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",

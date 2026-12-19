@@ -79,14 +79,11 @@ impl Node {
     pub fn new(cfg: Config, node_id: String) -> Arc<Self> {
         let mut probe = HwProbe::new(cfg.gpu_override.clone());
         let caps = probe.detect();
-        let workers = Workers::new(
-            &cfg.sharing,
-            cfg.bin_any(&["rpc-server", "ggml-rpc-server"]),
-        );
+        let workers = Workers::new(&cfg.sharing, cfg.bin(&["ggml-rpc-server", "rpc-server"]));
         let engines = cfg
             .models
             .iter()
-            .map(|m| Engine::new(m.clone(), cfg.bin("llama-server")))
+            .map(|m| Engine::new(m.clone(), cfg.bin(&["llama-server"])))
             .collect();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))

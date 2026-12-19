@@ -42,7 +42,8 @@ New-Item -ItemType Directory -Force -Path $InstallDir, "$InstallDir\llama", "$In
 $exe = @("$PSScriptRoot\lanmesh.exe", "$PSScriptRoot\..\target\release\lanmesh.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $exe) { throw "lanmesh.exe not found next to this script (build with: cargo build --release)." }
 Copy-Item $exe "$InstallDir\lanmesh.exe" -Force
-Write-Host "✓ lanmesh.exe -> $InstallDir"
+Unblock-File "$InstallDir\lanmesh.exe" -ErrorAction SilentlyContinue
+Write-Host "[ok] lanmesh.exe -> $InstallDir"
 
 # 2. Backend detection ----------------------------------------------------------
 if ($Backend -eq "auto") {
@@ -50,7 +51,7 @@ if ($Backend -eq "auto") {
     elseif (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match "Radeon|AMD|Arc" }) { $Backend = "vulkan" }
     else { $Backend = "cpu" }
 }
-Write-Host "✓ llama.cpp backend: $Backend"
+Write-Host "[ok] llama.cpp backend: $Backend"
 
 # 3. llama.cpp binaries ---------------------------------------------------------
 if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) {
@@ -61,22 +62,21 @@ if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) {
     if ($LlamaZip) {
         $zips += $LlamaZip
     } else {
-        $hdr = @{ "User-Agent" = "lanmesh-installer" }
         $pattern = switch ($Backend) {
             "cuda"   { "^llama-.*-bin-win-cuda-12.*-x64\.zip$" }   # CUDA 12 still supports Pascal GPUs
             "vulkan" { "^llama-.*-bin-win-vulkan-x64\.zip$" }
             default  { "^llama-.*-bin-win-cpu-x64\.zip$" }
         }
-        if ($LlamaTag -eq "latest") {
-            # "latest" may point at a tag without binaries: take the newest build that has our asset.
-            $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30" -Headers $hdr
-            $rel = $rels | Where-Object { $_.assets | Where-Object { $_.name -match $pattern } } | Select-Object -First 1
-            if (-not $rel) { throw "No recent llama.cpp release has an asset matching $pattern" }
-        } else {
-            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LlamaTag" -Headers $hdr
+        $hdr = @{ "User-Agent" = "lanmesh-installer" }
+        # "latest" on GitHub may be a tag without binaries: take the newest release that has our asset.
+        $releases = if ($LlamaTag -eq "latest") { Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30" -Headers $hdr }
+                    else { @(Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$LlamaTag" -Headers $hdr) }
+        $rel = $null; $asset = $null
+        foreach ($r in $releases) {
+            $a = $r.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+            if ($a) { $rel = $r; $asset = $a; break }
         }
-        $asset = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-        if (-not $asset) { throw "No llama.cpp asset matching $pattern in release $($rel.tag_name)" }
+        if (-not $asset) { throw "No llama.cpp asset matching $pattern (tag: $LlamaTag)" }
         $wanted = @($asset)
         if ($Backend -eq "cuda") {
             $cudart = $rel.assets | Where-Object { $_.name -match "^cudart-llama-bin-win-cuda-12.*-x64\.zip$" } | Select-Object -First 1
@@ -94,13 +94,11 @@ if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) {
     # Flatten: copy every file from wherever the zip put it.
     Get-ChildItem "$tmp\x" -Recurse -File | ForEach-Object { Copy-Item $_.FullName "$InstallDir\llama\" -Force }
 }
-foreach ($b in "llama-server.exe", "rpc-server.exe") {
-    # Newer llama.cpp builds ship rpc-server as ggml-rpc-server.exe (LanMesh accepts both).
-    if (-not (Test-Path "$InstallDir\llama\$b") -and -not (Test-Path "$InstallDir\llama\ggml-$b")) {
-        Write-Warning "$b missing. Build llama.cpp with: cmake -B build -DGGML_RPC=ON [-DGGML_CUDA=ON|-DGGML_VULKAN=ON]; cmake --build build --config Release"
-    }
+if (-not (Test-Path "$InstallDir\llama\llama-server.exe")) { Write-Warning "llama-server.exe missing in $InstallDir\llama" }
+if (-not ((Test-Path "$InstallDir\llama\ggml-rpc-server.exe") -or (Test-Path "$InstallDir\llama\rpc-server.exe"))) {
+    Write-Warning "ggml-rpc-server.exe missing. Build llama.cpp with: cmake -B build -DGGML_RPC=ON [-DGGML_CUDA=ON|-DGGML_VULKAN=ON]; cmake --build build --config Release"
 }
-Write-Host "✓ llama.cpp in $InstallDir\llama ($(Get-Content "$InstallDir\llama\VERSION.txt" -ErrorAction SilentlyContinue))"
+Write-Host "[ok] llama.cpp in $InstallDir\llama ($(Get-Content "$InstallDir\llama\VERSION.txt" -ErrorAction SilentlyContinue))"
 
 # 4. Config -------------------------------------------------------------------
 $cfg = "$InstallDir\lanmesh.toml"
@@ -111,9 +109,9 @@ if (-not (Test-Path $cfg)) {
     if ($Secret) {
         (Get-Content $cfg) -replace '^secret = ".*?"', "secret = `"$Secret`"" | Set-Content $cfg -Encoding UTF8
     }
-    Write-Host "✓ config: $cfg"
+    Write-Host "[ok] config: $cfg"
 } else {
-    Write-Host "• keeping existing config: $cfg"
+    Write-Host "[..] keeping existing config: $cfg"
 }
 
 # 5. Firewall (LAN only) -----------------------------------------------------------
@@ -127,7 +125,7 @@ foreach ($r in $rules) {
     New-NetFirewallRule -DisplayName $r.Name -Direction Inbound -Action Allow -Protocol $r.Proto `
         -LocalPort $r.Port -RemoteAddress LocalSubnet -Profile Private, Domain | Out-Null
 }
-Write-Host "✓ firewall: UDP 47800, TCP 47811, TCP 50052-50060 (LocalSubnet, Private/Domain profiles)"
+Write-Host "[ok] firewall: UDP 47800, TCP 47811, TCP 50052-50060 (LocalSubnet, Private/Domain profiles)"
 $netCat = (Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory
 if ($netCat -eq "Public") {
     Write-Warning "This network is marked PUBLIC: rules above do not apply. Set it to Private: Set-NetConnectionProfile -NetworkCategory Private"
@@ -144,7 +142,7 @@ if (-not $NoService) {
     $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal | Out-Null
     Start-ScheduledTask -TaskName $task
-    Write-Host "✓ startup task '$task' registered and started"
+    Write-Host "[ok] startup task '$task' registered and started"
 }
 
 $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notmatch "^(127|169\.254)" } | Select-Object -First 1).IPAddress

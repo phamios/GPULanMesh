@@ -35,55 +35,49 @@ fi
 echo "✓ backend: $BACKEND"
 
 if [[ ! -x "$DIR/llama/llama-server" ]]; then
-  if [[ "$BACKEND" == "cuda" ]]; then
-    cat <<EOF
-! llama.cpp does not ship Linux CUDA binaries. Build them once (same commit on every machine):
-    git clone https://github.com/ggml-org/llama.cpp && cd llama.cpp
-    cmake -B build -DGGML_RPC=ON -DGGML_CUDA=ON && cmake --build build --config Release -j
-    cp build/bin/llama-server build/bin/rpc-server build/bin/*.so* "$DIR/llama/" 2>/dev/null || true
-EOF
+  case "$OS/$BACKEND/$ARCH" in
+    Darwin/*/arm64)       PAT='-bin-macos-arm64\.tar\.gz$' ;;
+    Linux/cuda/x86_64)    PAT='^llama-.*-bin-ubuntu-cuda-12[.0-9]*-x64\.tar\.gz$' ;;
+    Linux/vulkan/x86_64)  PAT='^llama-.*-bin-ubuntu-vulkan-x64\.tar\.gz$' ;;
+    Linux/vulkan/aarch64) PAT='^llama-.*-bin-ubuntu-vulkan-arm64\.tar\.gz$' ;;
+    Linux/*/x86_64)       PAT='^llama-.*-bin-ubuntu-x64\.tar\.gz$' ;;
+    Linux/*/aarch64)      PAT='^llama-.*-bin-ubuntu-arm64\.tar\.gz$' ;;
+    *) PAT='' ;;
+  esac
+  if [[ -z "$PAT" ]]; then
+    echo "! No prebuilt llama.cpp for $OS/$ARCH (e.g. Intel Macs). Build it once with the same tag as the other machines:"
+    echo "    git clone --branch $TAG https://github.com/ggml-org/llama.cpp && cd llama.cpp"
+    echo "    cmake -B build -DGGML_RPC=ON && cmake --build build --config Release -j"
+    echo "    cp -a build/bin/. \"$DIR/llama/\" && echo $TAG > \"$DIR/llama/VERSION.txt\""
   else
-    case "$OS/$BACKEND/$ARCH" in
-      Darwin/*/arm64) PAT='bin-macos-arm64\.(zip|tar\.gz)$' ;;
-      Darwin/*) PAT='bin-macos-x64\.(zip|tar\.gz)$' ;;
-      Linux/vulkan/*) PAT='bin-ubuntu-vulkan-x64\.(zip|tar\.gz)$' ;;
-      Linux/*) PAT='bin-ubuntu-x64\.(zip|tar\.gz)$' ;;
-    esac
-    # "latest" may point at a tag without binaries: take the newest build that has our asset.
-    if [[ "$TAG" == "latest" ]]; then
-      API="https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
-    else
-      API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"
-    fi
-    JSON="$(curl -fsSL -H 'User-Agent: lanmesh-installer' "$API")"
-    PICK="$(printf '%s' "$JSON" | python3 -c "
-import sys, json, re
-rels = json.load(sys.stdin)
-rels = rels if isinstance(rels, list) else [rels]
-for r in rels:
-    for a in r['assets']:
-        if re.search(r'$PAT', a['name']):
-            print(r['tag_name'], a['browser_download_url']); sys.exit()
-sys.exit('no llama.cpp release has an asset matching $PAT')")"
-    printf '%s\n' "${PICK%% *}" > "$DIR/llama/VERSION.txt"
-    URL="${PICK#* }"
+    # GitHub "latest" can be a tag without binaries: pick the newest release that has our asset.
+    if [[ "$TAG" == "latest" ]]; then API="https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
+    else API="https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG"; fi
+    PICK="$(curl -fsSL -H 'User-Agent: lanmesh-installer' "$API" | PAT="$PAT" python3 -c '
+import sys, json, os, re
+data = json.load(sys.stdin)
+for r in (data if isinstance(data, list) else [data]):
+    for a in r.get("assets", []):
+        if re.search(os.environ["PAT"], a["name"]):
+            print(r["tag_name"], a["browser_download_url"]); sys.exit(0)
+sys.exit("no llama.cpp asset matches " + os.environ["PAT"])
+')"
+    REL_TAG="${PICK%% *}"; URL="${PICK#* }"
     TMP="$(mktemp -d)"
     echo "  downloading $URL"
-    mkdir -p "$TMP/x"
-    if [[ "$URL" == *.zip ]]; then
-      curl -fsSL "$URL" -o "$TMP/llama.zip" && unzip -q "$TMP/llama.zip" -d "$TMP/x"
-    else
-      curl -fsSL "$URL" | tar -xz -C "$TMP/x"
-    fi
-    # Keep symlinks (versioned .so names) while flattening the archive's folders.
-    find "$TMP/x" \( -type f -o -type l \) -exec cp -P {} "$DIR/llama/" \;
-    chmod +x "$DIR/llama/"* || true
+    curl -fSL --progress-bar "$URL" -o "$TMP/llama.tgz"
+    mkdir -p "$TMP/x" && tar xzf "$TMP/llama.tgz" -C "$TMP/x"
+    # Keep symlinks (dylib/so versions); archives wrap everything in one top folder.
+    SRC="$(dirname "$(find "$TMP/x" -name llama-server -type f | head -1)")"
+    cp -a "$SRC/." "$DIR/llama/"
+    echo "$REL_TAG" > "$DIR/llama/VERSION.txt"
+    if [[ "$OS" == "Darwin" ]]; then xattr -dr com.apple.quarantine "$DIR/llama" 2>/dev/null || true; fi
     rm -rf "$TMP"
   fi
 fi
-for b in llama-server rpc-server; do
-  [[ -x "$DIR/llama/$b" ]] || echo "! $DIR/llama/$b missing (build llama.cpp with -DGGML_RPC=ON)"
-done
+[[ -x "$DIR/llama/llama-server" ]] || echo "! $DIR/llama/llama-server missing"
+[[ -x "$DIR/llama/ggml-rpc-server" || -x "$DIR/llama/rpc-server" ]] || echo "! ggml-rpc-server missing (build llama.cpp with -DGGML_RPC=ON)"
+echo "✓ llama.cpp $(cat "$DIR/llama/VERSION.txt" 2>/dev/null) in $DIR/llama"
 
 if [[ ! -f "$DIR/lanmesh.toml" ]]; then
   "$DIR/lanmesh" init -c "$DIR/lanmesh.toml" $COORD >/dev/null

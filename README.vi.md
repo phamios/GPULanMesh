@@ -94,6 +94,15 @@ CI build sẵn `lanmesh.exe` (Windows MSVC), Linux và macOS kèm installer.
 .\scripts\build-windows.ps1
 ```
 
+### Gói cài sẵn (bấm đúp là chạy)
+```bash
+LANMESH_SECRET="chuoi-bi-mat" ./scripts/package.sh
+```
+Lệnh này tạo `dist/LanMesh-macOS.zip` (binary universal cho Apple Silicon và Intel, `Install LanMesh.command`, app `LanMesh Dashboard`)
+và `dist/LanMesh-Windows.zip` (`lanmesh.exe`, `Install LanMesh (may chu Xeon).bat`, `Install LanMesh (may tram).bat`,
+`Uninstall LanMesh.bat`). Secret và một bản llama.cpp cố định (`llama-tag.txt`) được gắn sẵn trong gói, nên mọi máy
+vào cùng cluster và chạy cùng bản build. Thư mục `dist/` không được đưa vào git. Muốn build bản Windows trên Mac thì cần `brew install mingw-w64`.
+
 ### 1. Máy chủ Windows (Xeon) – điều phối
 PowerShell (Administrator), trong thư mục chứa `lanmesh.exe` và `install-windows.ps1`:
 ```powershell

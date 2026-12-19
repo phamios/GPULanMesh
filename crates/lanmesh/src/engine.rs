@@ -17,7 +17,6 @@ use tokio::sync::{watch, Mutex, RwLock};
 use crate::{
     config::{ModelConfig, ModelMode},
     gguf::{self, GgufInfo},
-    hw::quiet_command,
     node::{now_ms, Node},
     planner::{self, Kind, Participant, Plan, PlanInput},
     supervisor::{self, Exit, SharedStatus},
@@ -181,33 +180,45 @@ pub fn parse_devices(out: &str) -> Vec<(String, u64)> {
             }
             let open = l.rfind('(')?;
             let inner = l[open + 1..].trim_end_matches(')');
-            let free = inner
-                .split(',')
-                .nth(1)
-                .and_then(|s| s.split_whitespace().next())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
-            Some((l.to_owned(), free))
+            let mib = |i: usize| {
+                inner
+                    .split(',')
+                    .nth(i)
+                    .and_then(|s| s.split_whitespace().next())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0)
+            };
+            // Accelerator-only entries (e.g. `BLAS: Accelerate (0 MiB, 0 MiB free)`) hold no
+            // layers and are not part of the --tensor-split order.
+            if mib(0) == 0 {
+                return None;
+            }
+            Some((l.to_owned(), mib(1)))
         })
         .collect()
 }
 
 /// Ask llama.cpp which devices it sees (local GPUs + the given RPC servers), in split order.
 async fn local_devices(bin: &std::path::Path, rpc: &[String]) -> Option<Vec<(String, u64)>> {
-    let mut args = vec!["--list-devices".to_string()];
+    // Order matters: llama.cpp handles `--list-devices` as soon as it is parsed,
+    // so `--rpc` must come first or the RPC devices are not registered yet.
+    let mut args = Vec::new();
     if !rpc.is_empty() {
-        args.push("--rpc".into());
+        args.push("--rpc".to_string());
         args.push(rpc.join(","));
     }
-    let bin = bin.to_path_buf();
-    let out = tokio::time::timeout(
-        Duration::from_secs(60),
-        tokio::task::spawn_blocking(move || quiet_command(&bin).args(&args).output()),
-    )
-    .await
-    .ok()?
-    .ok()?
-    .ok()?;
+    args.push("--list-devices".to_string());
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(&args)
+        .kill_on_drop(true)
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    // An unreachable or busy RPC server can stall device probing: give up (and kill it) after 30 s.
+    let out = tokio::time::timeout(Duration::from_secs(30), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
     let text = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -503,6 +514,16 @@ mod tests {
 
     #[test]
     fn parses_list_devices() {
+        // Real output of llama.cpp b13494 on an M1 Pro.
+        let mac = "Available devices:\n  MTL0: Apple M1 Pro (10922 MiB, 10922 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        let d = parse_devices(mac);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].0.starts_with("MTL0:"));
+        // Real output with `--rpc 192.168.1.149:50052 --list-devices`.
+        let rpc = format!("{mac}  RPC0: 192.168.1.149:50052 (10922 MiB, 10922 MiB free)\n");
+        let d = parse_devices(&rpc);
+        assert_eq!(d.len(), 2);
+        assert!(d[1].0.contains("192.168.1.149:50052"));
         let out = "ggml_cuda_init: found 1 CUDA devices:\nAvailable devices:\n  CUDA0: NVIDIA GeForce RTX 3060 (12288 MiB, 11500 MiB free)\n  RPC0: 192.168.1.5:50052 (16000 MiB, 15000 MiB free)\n";
         let d = parse_devices(out);
         assert_eq!(d.len(), 2);

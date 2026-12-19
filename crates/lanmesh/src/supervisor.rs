@@ -46,6 +46,16 @@ pub fn command(program: &std::path::Path, args: &[String]) -> Command {
         .kill_on_drop(true);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000);
+    #[cfg(unix)]
+    // SAFETY: only calls async-signal-safe `signal(2)` between fork and exec.
+    unsafe {
+        // Rust resets SIGPIPE to "terminate" in children. llama.cpp's rpc-server then dies
+        // whenever a coordinator disconnects mid-write; ignoring it turns that into EPIPE.
+        c.pre_exec(|| {
+            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+            Ok(())
+        });
+    }
     c
 }
 
@@ -163,4 +173,36 @@ pub async fn sleep_or_stop(d: std::time::Duration, stop: &mut watch::Receiver<bo
         _ = tokio::time::sleep(d) => false,
         _ = wait_true(stop) => true,
     }
+}
+
+/// Kill llama.cpp processes from `bin_dir` whose parent is gone (left behind when the
+/// previous LanMesh was killed hard, e.g. Task Manager / `kill -9`). An orphaned
+/// llama-server keeps its RPC connections open, and `ggml-rpc-server` only serves one
+/// client at a time, so orphans would block every later plan.
+pub fn reap_orphans(bin_dir: &std::path::Path) -> usize {
+    use sysinfo::{ProcessesToUpdate, System};
+    let Ok(dir) = std::fs::canonicalize(bin_dir) else {
+        return 0;
+    };
+    let Ok(mut sys) = System::new() else { return 0 };
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let mut killed = 0;
+    for (pid, p) in sys.processes() {
+        let ours = p
+            .exe()
+            .and_then(|e| std::fs::canonicalize(e).ok())
+            .is_some_and(|e| e.starts_with(&dir));
+        if !ours {
+            continue;
+        }
+        let orphan = match p.parent() {
+            None => true,
+            Some(pp) => pp.as_u32() == 1 || sys.process(pp).is_none(),
+        };
+        if orphan && p.kill() {
+            tracing::warn!("killed orphaned {} (pid {pid})", p.name().to_string_lossy());
+            killed += 1;
+        }
+    }
+    killed
 }

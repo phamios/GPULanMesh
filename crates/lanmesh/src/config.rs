@@ -251,14 +251,9 @@ impl Config {
         Ok(())
     }
 
-    pub fn bin(&self, name: &str) -> PathBuf {
-        self.bin_any(&[name])
-    }
-
-    /// First of `names` found in `llama_bin_dir`; otherwise the first name, resolved via PATH.
-    /// Lets one config work across llama.cpp builds that renamed a tool
-    /// (`rpc-server` became `ggml-rpc-server`).
-    pub fn bin_any(&self, names: &[&str]) -> PathBuf {
+    /// First existing binary among `names` in `llama_bin_dir`, else the first name (looked up on PATH).
+    /// llama.cpp renamed `rpc-server` to `ggml-rpc-server` (late 2026), so callers pass both.
+    pub fn bin(&self, names: &[&str]) -> PathBuf {
         let exe = |n: &str| {
             if cfg!(windows) {
                 format!("{n}.exe")
@@ -343,7 +338,7 @@ static_peers = []               # e.g. ["192.168.1.10"] if UDP broadcast is bloc
 beacon_interval_ms = 2000
 
 [sharing]
-enabled = true
+enabled = {share}           # false on the coordinator: it keeps its RAM for its own layers
 reserve_ram_mb = 3072
 reserve_vram_mb = 512
 max_share_mb = 0
@@ -351,6 +346,7 @@ rpc_bind = "0.0.0.0"
 
 {rpc}{model}"#,
         api = DEFAULT_API_PORT,
+        share = !with_model,
     )
 }
 
