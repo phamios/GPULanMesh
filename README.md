@@ -86,7 +86,9 @@ cargo test                     # 18 unit tests: API translation, planner, GGUF, 
 CI builds `lanmesh.exe` (Windows MSVC), Linux and macOS binaries, each bundled with its installer.
 
 **Prebuilt Windows package:** [`release/lanmesh-0.1.0-windows-x64.zip`](release/lanmesh-0.1.0-windows-x64.zip)
-(`lanmesh.exe` + `install-windows.ps1` + examples). To rebuild it on Windows without Visual Studio
+(`lanmesh.exe` + `install-windows.ps1` + examples). **Double-click `lanmesh.exe`** to try it: it creates
+`lanmesh.toml` next to the exe (if missing), starts the node and opens the dashboard in your browser
+(the same as `lanmesh run -c lanmesh.toml --open`). Copy that file's `secret` to every other machine. To rebuild it on Windows without Visual Studio
 (needs Rust and `winget install MartinStorsjo.LLVM-MinGW.MSVCRT`):
 ```powershell
 .\scripts\build-windows.ps1

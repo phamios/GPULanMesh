@@ -23,9 +23,13 @@ if ($Target -like "*gnullvm") {
     }
 }
 
+# rustup/cargo report progress on stderr; do not let PowerShell treat that as an error.
+$ErrorActionPreference = "Continue"
 rustup target add $Target
+if ($LASTEXITCODE -ne 0) { throw "rustup target add failed" }
 cargo build --release --target $Target
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+$ErrorActionPreference = "Stop"
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 $name = "lanmesh-$version-windows-x64"

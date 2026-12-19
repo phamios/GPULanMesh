@@ -86,7 +86,9 @@ cargo test                     # 18 unit test: dịch API, planner, GGUF, beacon
 CI build sẵn `lanmesh.exe` (Windows MSVC), Linux và macOS kèm installer.
 
 **Gói Windows build sẵn:** [`release/lanmesh-0.1.0-windows-x64.zip`](release/lanmesh-0.1.0-windows-x64.zip)
-(`lanmesh.exe` + `install-windows.ps1` + ví dụ cấu hình). Build lại trên Windows không cần Visual Studio
+(`lanmesh.exe` + `install-windows.ps1` + ví dụ cấu hình). **Bấm đúp `lanmesh.exe`** để chạy thử: app tự tạo
+`lanmesh.toml` cạnh file exe (nếu chưa có), chạy node và mở dashboard trên trình duyệt
+(tương đương `lanmesh run -c lanmesh.toml --open`). Chép giá trị `secret` trong file đó sang mọi máy khác. Build lại trên Windows không cần Visual Studio
 (cần Rust và `winget install MartinStorsjo.LLVM-MinGW.MSVCRT`):
 ```powershell
 .\scripts\build-windows.ps1

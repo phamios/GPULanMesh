@@ -27,8 +27,10 @@ use clap::{Parser, Subcommand, ValueEnum};
     about = "Distributed LAN inference mesh for llama.cpp models"
 )]
 struct Cli {
+    /// With no command (e.g. double-clicking the .exe): create lanmesh.toml next to
+    /// the executable if missing, run the node and open the dashboard in a browser.
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -47,6 +49,9 @@ enum Cmd {
     Run {
         #[arg(short, long, default_value = "lanmesh.toml")]
         config: PathBuf,
+        /// Open the dashboard in the default browser once the node is up.
+        #[arg(long)]
+        open: bool,
     },
     /// Print detected hardware.
     Detect,
@@ -116,7 +121,22 @@ async fn main() -> Result<()> {
         .with_target(false)
         .init();
 
-    match Cli::parse().cmd {
+    let Some(cmd) = Cli::parse().cmd else {
+        // Quick start: keep the console window open on failure so the error can be read.
+        let r = quick_start().await;
+        if let Err(e) = &r {
+            eprintln!("\nERROR: {e:#}");
+            if format!("{e:#}").contains("binding") {
+                eprintln!(
+                    "Hint: the API port is already in use — LanMesh is probably already running \
+                     (check the tray/other windows), or change `api_listen` in lanmesh.toml."
+                );
+            }
+            pause();
+        }
+        return r;
+    };
+    match cmd {
         Cmd::Init {
             config,
             coordinator,
@@ -155,12 +175,55 @@ async fn main() -> Result<()> {
             model,
             key,
         } => print_claude_env(&url, shell, &model, &key),
-        Cmd::Run { config } => run(resolve_config(&config)).await?,
+        Cmd::Run { config, open } => run(resolve_config(&config), open).await?,
     }
     Ok(())
 }
 
-async fn run(config_path: PathBuf) -> Result<()> {
+/// No-argument mode: lanmesh.toml lives next to the executable (created on first launch).
+async fn quick_start() -> Result<()> {
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let config = dir.join("lanmesh.toml");
+    println!("LanMesh {} — quick start", node::VERSION);
+    if !config.exists() {
+        let caps = hw::HwProbe::new(vec![]).detect();
+        std::fs::write(&config, config::template(&caps, false))
+            .with_context(|| format!("writing {}", config.display()))?;
+        println!("created {}", config.display());
+        println!(
+            "→ every machine in the mesh needs the same `secret`: copy this file's value to the others"
+        );
+    }
+    println!("config: {}", config.display());
+    println!("Close this window (or press Ctrl+C) to stop the node.\n");
+    run(config, true).await
+}
+
+/// Wait for Enter, so a console window opened by double-click does not vanish.
+fn pause() {
+    eprintln!("Press Enter to close…");
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+/// Open `url` in the default browser (best effort).
+fn open_browser(url: &str) {
+    #[cfg(windows)]
+    let r = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(e) = r {
+        tracing::warn!("could not open a browser ({e}); open {url} manually");
+    }
+}
+
+async fn run(config_path: PathBuf, open: bool) -> Result<()> {
     let cfg = config::Config::load(&config_path)?;
     let node_id = node::load_node_id(&config_path);
     let listen: SocketAddr = cfg.api_listen;
@@ -216,6 +279,14 @@ async fn run(config_path: PathBuf) -> Result<()> {
             .unwrap_or("127.0.0.1".into()),
         listen.port()
     );
+    if open {
+        let host = if listen.ip().is_unspecified() {
+            "127.0.0.1".to_string()
+        } else {
+            listen.ip().to_string()
+        };
+        open_browser(&format!("http://{host}:{}", listen.port()));
+    }
 
     let shutdown_node = node.clone();
     axum::serve(
